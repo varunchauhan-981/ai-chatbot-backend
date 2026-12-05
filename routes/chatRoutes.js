@@ -8,12 +8,10 @@ import { protect } from "../middleware/authMiddleware.js";
 const router = express.Router();
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
-// Get all configured bots
 router.get("/bots", (req, res) => {
   res.json(BOT_LIST);
 });
 
-// Create a new conversation for a specific bot
 router.post("/conversations", protect, async (req, res) => {
   try {
     const { botId, title } = req.body;
@@ -33,7 +31,6 @@ router.post("/conversations", protect, async (req, res) => {
   }
 });
 
-// Get user conversations (optionally filtered by ?botId=...)
 router.get("/conversations", protect, async (req, res) => {
   try {
     const filter = { userId: req.userId };
@@ -50,7 +47,6 @@ router.get("/conversations", protect, async (req, res) => {
   }
 });
 
-// Pin / Unpin a conversation
 router.patch("/conversations/:id/pin", protect, async (req, res) => {
   try {
     const convo = await Conversation.findOne({ _id: req.params.id, userId: req.userId });
@@ -64,7 +60,6 @@ router.patch("/conversations/:id/pin", protect, async (req, res) => {
   }
 });
 
-// Delete a conversation and its messages
 router.delete("/conversations/:id", protect, async (req, res) => {
   try {
     const convo = await Conversation.findOneAndDelete({ _id: req.params.id, userId: req.userId });
@@ -77,7 +72,6 @@ router.delete("/conversations/:id", protect, async (req, res) => {
   }
 });
 
-// Get messages of a conversation
 router.get("/conversations/:id/messages", protect, async (req, res) => {
   try {
     const convo = await Conversation.findOne({ _id: req.params.id, userId: req.userId });
@@ -90,7 +84,6 @@ router.get("/conversations/:id/messages", protect, async (req, res) => {
   }
 });
 
-// Stream AI response via Server-Sent Events (SSE)
 router.post("/conversations/:id/stream", protect, async (req, res) => {
   try {
     const { prompt } = req.body;
@@ -104,19 +97,16 @@ router.post("/conversations/:id/stream", protect, async (req, res) => {
     const bot = BOTS[convo.botId];
     if (!bot) return res.status(400).json({ message: "Bot configuration not found" });
 
-    // Save user message
     await Message.create({
       conversationId: convo._id,
       role: "user",
       content: prompt.trim()
     });
 
-    // Auto-generate chat title from first message
     if (convo.title === `New ${bot.name} Chat` || convo.title === "New Chat") {
       convo.title = prompt.trim().slice(0, 42);
     }
 
-    // Build recent message history for context
     const historyDocs = await Message.find({ conversationId: convo._id })
       .sort({ createdAt: -1 })
       .limit(12);
@@ -127,7 +117,6 @@ router.post("/conversations/:id/stream", protect, async (req, res) => {
       parts: [{ text: m.content }]
     }));
 
-    // SSE headers
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache");
     res.setHeader("Connection", "keep-alive");
@@ -135,7 +124,7 @@ router.post("/conversations/:id/stream", protect, async (req, res) => {
     let fullReply = "";
 
     const stream = await ai.models.generateContentStream({
-      model: "gemini-2.5-flash",
+      model: "gemini-3.5-flash-lite",
       contents,
       config: {
         systemInstruction: bot.systemPrompt
@@ -150,11 +139,10 @@ router.post("/conversations/:id/stream", protect, async (req, res) => {
       }
     }
 
-    // Save assistant reply and update conversation timestamp
     await Message.create({
       conversationId: convo._id,
       role: "assistant",
-      content: fullReply || "Kripya apna sawal dobara puchein."
+      content: fullReply || "Please ask your question again."
     });
     convo.updatedAt = new Date();
     await convo.save();
